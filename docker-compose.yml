@@ -1,0 +1,156 @@
+#version: '3'
+services:
+  # 1.(The Brain)
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.21
+    container_name: elasticsearch
+    environment:
+      - node.name=elasticsearch
+      - discovery.type=single-node
+      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=CHANGE_ME
+      - xpack.security.authc.api_key.enabled=true
+    volumes:
+      - ~/CyberSentinel/elk/elasticsearch:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    networks:
+      - soc-net
+
+  # 2.(The Pipeline)
+  logstash:
+    image: docker.elastic.co/logstash/logstash:7.17.21
+    container_name: logstash
+    volumes:
+      - ~/CyberSentinel/elk/logstash/pipeline/logstash.conf:/usr/share/logstash/pipeline/logstash.conf
+    ports:
+      - "5044:5044"
+      - "5000:5000"
+    depends_on:
+      - elasticsearch
+    networks:
+      - soc-net
+
+  # 3.(The Dashboard)
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.21
+    container_name: kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=elastic
+      - ELASTICSEARCH_PASSWORD="CHANGE_ME"
+      - XPACK_SECURITY_ENCRYPTIONKEY=abcdefghijklmnopqrstuvwxyz123456
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=abcdefghijklmnopqrstuvwxyz123456
+      - XPACK_REPORTING_ENCRYPTIONKEY=abcdefghijklmnopqrstuvwxyz123456
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    networks:
+      - soc-net
+
+  # 4.(The IDS Sensor)
+  suricata:
+    image: jasonish/suricata:latest
+    container_name: suricata
+    network_mode: "host"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
+    volumes:
+      - ~/CyberSentinel/suricata/config/suricata.yaml:/etc/suricata/suricata.yaml
+      - ~/CyberSentinel/suricata/rules:/var/lib/suricata/rules
+      - ~/CyberSentinel/suricata/logs:/var/log/suricata
+    command: -i ens34
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:7.17.21
+    container_name: filebeat
+    user: root
+    volumes:
+      - ~/CyberSentinel/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ~/CyberSentinel/suricata/logs:/var/log/suricata:ro
+    depends_on:
+      - logstash
+    networks:
+      - soc-net
+
+  redis:
+    image: redis:alpine
+    container_name: redis
+    networks:
+      - soc-net
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    command: start --tunnel
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      #- WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=Africa/Cairo
+      - N8N_SECURE_COOKIE=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=1
+    volumes:
+      - ~/CyberSentinel/n8n_data:/home/node/.n8n
+      - ~/CyberSentinel/suricata/logs:/var/log/suricata:ro
+    networks:
+      - soc-net
+  elasticsearch-thehive:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.10.2
+    container_name: elasticsearch-thehive
+    restart: unless-stopped
+    environment:
+      - http.host=0.0.0.0
+      - discovery.type=single-node
+      - cluster.name=hive
+      - script.allowed_types=inline
+      - thread_pool.search.queue_size=100000
+      - thread_pool.write.queue_size=10000
+      - gateway.recover_after_nodes=1
+      - xpack.security.enabled=false
+      - bootstrap.memory_lock=true
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - ~/CyberSentinel/thehive/elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - soc-net
+
+  thehive:
+    image: thehiveproject/thehive:3.5.1-1
+    container_name: thehive
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch-thehive
+    ports:
+      - "9000:9000"
+    volumes:
+      - ~/CyberSentinel/thehive/application.conf:/etc/thehive/application.conf
+    command:
+      - --secret
+      - "CyberSentinelSecret123"
+      - --es-uri
+      - "http://elasticsearch-thehive:9200"
+      - --no-config-cortex
+      - --auto-migration
+      - --create-admin
+      - "admin@thehive.local"
+      - "admin1234"
+    networks:
+      - soc-net
+networks:
+  soc-net:
+    driver: bridge

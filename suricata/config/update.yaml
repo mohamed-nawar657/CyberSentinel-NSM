@@ -1,0 +1,6 @@
+reload-command: suricatasc -c reload-rules
+ignore:
+  - "*.dnp3*"
+  - "*.modbus*"
+  - "*dnp3*"
+  - "*modbus*"

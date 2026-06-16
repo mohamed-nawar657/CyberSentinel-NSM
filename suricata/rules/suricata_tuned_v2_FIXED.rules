@@ -1,0 +1,171 @@
+# ============================================================================
+# Suricata Rules - Tuned v2.0 with Alert Aggregation
+# ============================================================================
+
+# ============================================================================
+# 1. CRITICAL MALWARE DETECTION (Priority 1)
+# ============================================================================
+alert http any any -> any any (msg:"CRITICAL: Malicious File Download (Hash Extraction)"; flow:established,to_client; file_data; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; filestore; classtype:trojan-activity; priority:1; sid:9990115; rev:1;)
+
+# 2. Raw TCP Payload Detection (Catches it anywhere, bypassing HTTP parsers)
+alert tcp any any -> any any (msg:"CRITICAL: EICAR Test File Transfer (Raw TCP)"; flow:established; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; fast_pattern; classtype:trojan-activity; priority:1; sid:9990112; rev:1;)
+# PowerShell Download - مرة واحدة كل دقيقة لكل JA3 hash
+alert tls any any -> any any (msg:"CRITICAL: Suspicious PowerShell Download (JA3)"; ja3.hash; content:"3b5074b1b5d032e5620f69f9f700ff0e"; threshold: type limit, track by_src, count 1, seconds 60; classtype:trojan-activity; priority:1; sid:9990001; rev:2;)
+
+# Ransomware C2 - alert واحد كل دقيقة لكل IP
+alert http any any -> any any (msg:"CRITICAL: Ransomware C2 Communication"; content:"POST"; http_method; content:"/api/v1/encrypt"; http_uri; fast_pattern; threshold: type limit, track by_src, count 1, seconds 60; priority:1; classtype:trojan-activity; sid:9990102; rev:2;)
+
+# Cobalt Strike - alert واحد كل دقيقة
+alert http any any -> any any (msg:"CRITICAL: Cobalt Strike Beacon Activity"; content:"User-Agent|3a| Mozilla/5.0 (compatible|3b| MSIE"; http_header; pcre:"/\.php\?[a-z]{4}=/U"; threshold: type limit, track by_src, count 1, seconds 60; priority:1; classtype:trojan-activity; sid:9990103; rev:2;)
+
+# DNS Tunneling - alert بعد 10 محاولات، مرة واحدة كل دقيقة
+alert dns any any -> any any (msg:"CRITICAL: DNS Tunneling Detected (10+ Attempts)"; content:"|01 00 00 01 00 00 00 00 00 00|"; depth:10; byte_test:1,>,50,12; threshold: type threshold, track by_src, count 10, seconds 60; priority:1; classtype:bad-unknown; sid:9990104; rev:2;)
+
+
+# ============================================================================
+# 2. BRUTE FORCE ATTACKS (Priority 1)
+# ============================================================================
+
+# SSH Brute Force - alert بعد 5 محاولات، ثم واحد كل دقيقة
+alert tcp any any -> any 22 (msg:"CRITICAL: SSH Brute Force (5+ Attempts in 60s)"; flow:to_server,established; flags:S; threshold: type both, track by_src, count 5, seconds 60; priority:1; classtype:attempted-admin; sid:9990201; rev:2;)
+
+# RDP Brute Force - alert بعد 5 محاولات، ثم واحد كل دقيقة
+alert tcp any any -> any 3389 (msg:"CRITICAL: RDP Brute Force Attempt"; flow:to_server; flags:S; threshold: type both, track by_src, count 5, seconds 60; priority:1; sid:9990202; rev:3;)
+# FTP Brute Force - alert بعد 5 محاولات
+alert tcp any any -> any 21 (msg:"HIGH: FTP Brute Force (5+ Attempts in 60s)"; flow:to_server,established; content:"USER "; threshold: type both, track by_src, count 5, seconds 60; priority:2; classtype:attempted-admin; sid:9990208; rev:1;)
+
+# SMTP Auth Brute Force
+alert tcp any any -> any 25 (msg:"HIGH: SMTP Auth Brute Force (5+ Attempts)"; flow:to_server,established; content:"AUTH "; threshold: type both, track by_src, count 5, seconds 60; priority:2; classtype:attempted-admin; sid:9990209; rev:1;)
+
+
+# ============================================================================
+# 3. WEB APPLICATION ATTACKS (Priority 2)
+# ============================================================================
+
+# SQL Injection - alert بعد 3 محاولات، ثم واحد كل دقيقة
+alert http any any -> any any (msg:"HIGH: SQL Injection Attempts (3+ in 60s)"; content:"SELECT"; nocase; http_uri; pcre:"/(\%27)|(\')|(--)|(\%23)|(#)/i"; threshold: type both, track by_src, count 3, seconds 60; priority:2; classtype:web-application-attack; sid:9990203; rev:2;)
+
+# Command Injection - alert بعد 3 محاولات
+alert http any any -> any any (msg:"HIGH: Command Injection Attempts (3+ in 60s)"; content:"|3b|"; http_uri; pcre:"/(exec|system|passthru|shell_exec|`)/i"; threshold: type both, track by_src, count 3, seconds 60; priority:2; classtype:web-application-attack; sid:9990204; rev:2;)
+
+# Remote File Inclusion - alert بعد 3 محاولات
+alert http any any -> any any (msg:"HIGH: RFI Attempts (3+ in 60s)"; content:"http"; nocase; http_uri; pcre:"/\?[^=]+=https?:\/\//i"; threshold: type both, track by_src, count 3, seconds 60; priority:2; classtype:web-application-attack; sid:9990205; rev:2;)
+
+# XXE Attack - alert واحد كل دقيقة
+alert http any any -> any any (msg:"HIGH: XXE Attack Attempt"; content:"<!DOCTYPE"; nocase; content:"<!ENTITY"; nocase; distance:0; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:web-application-attack; sid:9990206; rev:2;)
+
+# Buffer Overflow - alert واحد كل دقيقة
+alert tcp any any -> any any (msg:"HIGH: Buffer Overflow Attempt"; content:"|90 90 90 90|"; depth:1000; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:shellcode-detect; sid:9990207; rev:2;)
+
+# Web Shell Upload - alert واحد كل دقيقة
+alert http any any -> any any (msg:"HIGH: Web Shell Upload Attempt"; content:"Content-Disposition"; nocase; http_header; pcre:"/filename=.*\.(php|asp|aspx|jsp|py|pl)/i"; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:web-application-attack; sid:9990601; rev:2;)
+
+# Directory Traversal - alert بعد 3 محاولات
+alert http any any -> any any (msg:"HIGH: Directory Traversal (3+ Attempts)"; content:"../"; http_uri; pcre:"/\.\.[\/\\]/"; threshold: type both, track by_src, count 3, seconds 60; priority:2; classtype:web-application-attack; sid:9990602; rev:2;)
+
+# XSS Attempts - alert بعد 5 محاولات
+alert http any any -> any any (msg:"MEDIUM: XSS Attempts (5+ in 60s)"; content:"<script"; nocase; http_uri; threshold: type both, track by_src, count 5, seconds 60; priority:3; classtype:web-application-attack; sid:9990603; rev:2;)
+
+# Scanner/Bot Detection - alert بعد 10 requests
+alert http any any -> any any (msg:"MEDIUM: Security Scanner Detected (10+ Requests)"; content:"User-Agent|3a|"; http_header; pcre:"/(nikto|nmap|sqlmap|metasploit|burp|acunetix|nessus|openvas)/i"; threshold: type threshold, track by_src, count 10, seconds 60; priority:3; classtype:web-application-attack; sid:9990604; rev:2;)
+
+
+# ============================================================================
+# 4. LATERAL MOVEMENT & PRIVILEGE ESCALATION (Priority 2)
+# ============================================================================
+
+# EternalBlue - alert واحد كل دقيقة لكل source
+alert smb any any -> any any (msg:"HIGH: SMB EternalBlue Exploit (MS17-010)"; flow:to_server,established; content:"|ff|SMB|75|"; offset:4; depth:5; content:"|00 00 00 31 00 02 00 00|"; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:attempted-admin; sid:9990301; rev:2;)
+
+# PSExec - alert واحد كل دقيقة
+alert smb any any -> any 445 (msg:"HIGH: PSExec Remote Execution"; content:"\\\\pipe\\\\svcctl"; nocase; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:attempted-admin; sid:9990302; rev:2;)
+
+# Kerberos Golden Ticket - alert واحد كل دقيقة
+alert tcp any any -> any 88 (msg:"MEDIUM: Kerberos Golden Ticket Attack"; content:"|a0 03 02 01 05 a1|"; content:"|a0 11 18 0f|"; distance:0; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:attempted-admin; sid:9990303; rev:2;)
+
+# WMI Remote Execution - alert واحد كل دقيقة
+alert tcp any any -> any 135 (msg:"MEDIUM: WMI Remote Execution"; flow:to_server,established; content:"|05 00 0b|"; depth:3; threshold: type limit, track by_src, count 1, seconds 60; priority:3; classtype:attempted-admin; sid:9990304; rev:2;)
+
+# SMB Null Session - alert بعد 3 محاولات
+alert tcp any any -> any 445 (msg:"CRITICAL: SMB Null Session Enumeration (3+ Attempts)"; flow:to_server,established; content:"|00 00 00|"; offset:0; depth:3; threshold: type both, track by_src, count 3, seconds 60; priority:1; classtype:attempted-recon; sid:9990803; rev:2;)
+
+
+# ============================================================================
+# 5. DATA EXFILTRATION (Priority 2)
+# ============================================================================
+
+# DNS Base64 Encoding - alert بعد 5 queries مشبوهة
+alert dns any any -> any any (msg:"HIGH: Base64 Encoded DNS Queries (5+ in 60s)"; content:"|01 00 00 01|"; pcre:"/[A-Za-z0-9+\/]{20,}={0,2}\./"; threshold: type threshold, track by_src, count 5, seconds 60; priority:2; classtype:bad-unknown; sid:9990402; rev:2;)
+
+# Credit Card Data - alert واحد كل دقيقة
+alert http $HOME_NET any -> !$HOME_NET any (msg:"MEDIUM: Sensitive Data in HTTP POST"; content:"POST"; http_method; pcre:"/\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13})\b/"; threshold: type limit, track by_src, count 1, seconds 60; priority:3; classtype:policy-violation; sid:9990403; rev:2;)
+
+
+# ============================================================================
+# 6. NETWORK RECONNAISSANCE (Priority 3)
+# ============================================================================
+
+# HTTP on Non-Standard Port - alert بعد 5 connections
+alert tcp any any -> any ![80,443,8080,8443] (msg:"MEDIUM: HTTP on Non-Standard Port (5+ Connections)"; content:"GET"; depth:3; threshold: type threshold, track by_src, count 5, seconds 60; priority:3; classtype:policy-violation; sid:9990501; rev:2;)
+
+# Port Scanning - alert بعد 20 محاولة في 10 ثواني، ثم واحد كل دقيقة
+alert tcp any any -> any any (msg:"MEDIUM: Port Scan Detected (20+ Ports in 10s)"; flags:S; threshold: type both, track by_src, count 20, seconds 10; priority:3; classtype:attempted-recon; sid:9990502; rev:2;)
+
+# ICMP Tunneling - alert بعد 10 packets كبيرة
+alert icmp any any -> any any (msg:"MEDIUM: ICMP Tunneling Suspected (10+ Large Packets)"; itype:8; dsize:>100; threshold: type threshold, track by_src, count 10, seconds 60; priority:3; classtype:bad-unknown; sid:9990503; rev:2;)
+
+
+# ============================================================================
+# 7. CRYPTO MINING & BOTNETS (Priority 3)
+# ============================================================================
+
+# Crypto Mining - alert واحد كل 5 دقائق
+alert tcp any any -> any [3333,8333,14444,45700] (msg:"MEDIUM: Cryptocurrency Mining Pool Connection"; flow:to_server,established; threshold: type limit, track by_src, count 1, seconds 300; priority:3; classtype:trojan-activity; sid:9990701; rev:2;)
+
+# Botnet C2 - alert واحد كل دقيقة
+alert dns any any -> any any (msg:"MEDIUM: Botnet C2 Domain Query"; content:"|01 00 00 01|"; pcre:"/\b(evil|cmd|shell|bot|rat)\d+\./i"; threshold: type limit, track by_src, count 1, seconds 60; priority:3; classtype:trojan-activity; sid:9990702; rev:2;)
+
+
+# ============================================================================
+# 8. INSECURE PROTOCOLS (Priority 2)
+# ============================================================================
+
+# FTP Anonymous Write - alert واحد كل دقيقة
+alert tcp any any -> any 21 (msg:"HIGH: FTP Anonymous Login with Write"; content:"USER anonymous"; nocase; content:"STOR"; nocase; distance:0; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:attempted-admin; sid:9990801; rev:2;)
+
+# Telnet Session - alert واحد كل 5 دقائق (قد يكون legitimate في بعض البيئات)
+alert tcp any any -> any 23 (msg:"HIGH: Telnet Session Detected"; content:"|ff fb 01 ff fb 03|"; depth:6; threshold: type limit, track by_src, count 1, seconds 300; priority:2; classtype:policy-violation; sid:9990802; rev:2;)
+
+
+# ============================================================================
+# 9. ADVANCED PERSISTENT THREATS (Priority 1)
+# ============================================================================
+
+# APT Beacon - alert بعد 10 callbacks متشابهة في 10 دقائق
+alert http any any -> any any (msg:"CRITICAL: APT Beacon - Periodic Callbacks (10+ in 10min)"; content:"User-Agent|3a| Mozilla/"; http_header; threshold: type threshold, track by_src, count 10, seconds 600; priority:1; classtype:trojan-activity; sid:9990901; rev:2;)
+
+# Self-Signed Certificate - alert واحد كل دقيقة
+alert tls any any -> any any (msg:"CRITICAL: Suspicious Self-Signed Certificate"; tls.cert_subject; content:"CN=localhost"; threshold: type limit, track by_src, count 1, seconds 60; priority:1; classtype:bad-unknown; sid:9990902; rev:2;)
+
+
+# ============================================================================
+# 10. THREAT INTELLIGENCE (Priority 1)
+# ============================================================================
+
+# Malicious IP - alert واحد كل 5 دقائق لكل IP
+alert ip [192.0.2.0/24,198.51.100.0/24,203.0.113.0/24] any -> $HOME_NET any (msg:"CRITICAL: Connection from Known Malicious IP"; threshold: type limit, track by_src, count 1, seconds 300; priority:1; classtype:trojan-activity; sid:9991001; rev:2;)
+
+# Malicious Domain - alert واحد كل دقيقة
+alert dns any any -> any any (msg:"CRITICAL: DNS Query to Malicious Domain"; content:"|01 00 00 01|"; content:".malicious.com"; nocase; threshold: type limit, track by_src, count 1, seconds 60; priority:1; classtype:trojan-activity; sid:9991002; rev:2;)
+
+
+# ============================================================================
+# 11. ADDITIONAL WEB ATTACKS
+# ============================================================================
+
+# Server-Side Request Forgery (SSRF) - alert واحد كل دقيقة
+alert http any any -> any any (msg:"HIGH: SSRF Attack Attempt"; content:"GET"; http_method; pcre:"/(localhost|127\.0\.0\.1|169\.254\.|metadata)/iU"; threshold: type limit, track by_src, count 1, seconds 60; priority:2; classtype:web-application-attack; sid:9990606; rev:4;)
+
+# PHP Code Injection - alert بعد 3 محاولات
+alert http any any -> any any (msg:"HIGH: PHP Code Injection (3+ Attempts)"; content:"GET"; http_method; pcre:"/(eval|assert|base64_decode|system|exec)\s*\(/iU"; threshold: type both, track by_src, count 3, seconds 60; priority:2; classtype:web-application-attack; sid:9990607; rev:4;)
+

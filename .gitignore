@@ -1,0 +1,47 @@
+﻿# ===== Data Directories =====
+elk/elasticsearch/*
+elk/kibana/*
+!elk/elasticsearch/.gitkeep
+!elk/kibana/.gitkeep
+
+# ===== n8n =====
+n8n_data/database.sqlite
+n8n_data/database.sqlite-shm
+n8n_data/database.sqlite-wal
+n8n_data/crash.journal
+n8n_data/n8nEventLog*.log
+n8n_data/storage/
+n8n_data/nodes/
+!n8n_data/.gitkeep
+
+# ===== Suricata Logs =====
+suricata/logs/*
+!suricata/logs/.gitkeep
+suricata/rules/suricata.rules
+
+# ===== TheHive Data =====
+thehive/elasticsearch_data/*
+thehive/data/*
+thehive/index/*
+!thehive/elasticsearch_data/.gitkeep
+!thehive/data/.gitkeep
+!thehive/index/.gitkeep
+
+# ===== Sensitive Files =====
+.env
+*.env
+.env.*
+
+# ===== OS Files =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== Python =====
+__pycache__/
+*.pyc
+*.pyo
+
+# ===== Logs =====
+*.log
+*.journal
